@@ -1,0 +1,14 @@
+chromadb>=0.5
+fastapi>=0.115
+gradio>=6.0
+langchain-chroma>=0.2
+langchain-community>=0.3
+langchain-core>=0.3
+langchain-huggingface>=0.1
+langchain-openai>=0.2
+langchain-text-splitters>=0.3
+pypdf>=5.0
+python-dotenv>=1.0
+PyYAML>=6.0
+sentence-transformers>=3.0
+uvicorn>=0.30
