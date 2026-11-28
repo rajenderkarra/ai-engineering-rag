@@ -1,0 +1,23 @@
+chunking:
+  strategy: recursive # recursive, character, or markdown
+  chunk_size: 800
+  chunk_overlap: 120
+
+embeddings:
+  model_name: sentence-transformers/all-MiniLM-L6-v2
+
+vector_store:
+  persist_directory: .data/chroma
+  collection_prefix: rag
+
+retrieval:
+  top_k: 4
+
+llm:
+  model: gpt-4o-mini
+  temperature: 0.0
+
+gradio:
+  server_name: 127.0.0.1
+  server_port: 7860
+  share: false
