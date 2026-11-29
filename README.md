@@ -2,7 +2,31 @@
 
 A local-first Retrieval-Augmented Generation (RAG) application for asking grounded questions over your own documents. Upload PDF, TXT, Markdown, or CSV files through a Gradio interface; the application indexes them locally and uses an OpenAI-compatible chat model to answer from the retrieved passages.
 
-> This project is designed as a compact, readable reference implementation of a document-question-answering pipeline—not as a production-hosted service.
+## Project Status
+
+This project focuses on understanding and implementing core RAG
+engineering concepts. It is intentionally designed as a local,
+single-user reference implementation rather than a production-hosted
+RAG service.
+
+### Current focus
+
+- Document ingestion
+- Chunking strategies
+- Local embeddings
+- Vector search
+- Metadata-aware retrieval
+- Grounded generation
+- Source-aware responses
+
+### Planned
+
+- Hybrid search
+- Reranking
+- Query transformation
+- Retrieval evaluation
+- RAG observability
+- Advanced retrieval strategies
 
 ## Problem Statement
 
@@ -12,31 +36,46 @@ This project addresses that gap with RAG: it converts uploaded documents into se
 
 ## Architecture
 
-```text
-                 Indexing flow
-Files (.pdf/.txt/.md/.csv)
-            |
-            v
-      Document loaders
-            |
-            v
-  Configurable text chunking
-            |
-            v
- Local Hugging Face embeddings
-            |
-            v
- Chroma persistent vector store
+                  ┌─────────────────┐
+                  │   User / UI     │
+                  │    Gradio       │
+                  └────────┬────────┘
+                           │
+                           ▼
+                  ┌─────────────────┐
+                  │    FastAPI      │
+                  └────────┬────────┘
+                           │
+             ┌─────────────┴─────────────┐
+             │                           │
+             ▼                           ▼
+       Ingestion Flow             Query Flow
+             │                           │
+      Document Loader                    │
+             │                           │
+         Chunking                        │
+             │                           │
+         Embedding                       │
+             │                           │
+             ▼                           ▼
+      ┌──────────────┐             Query Embedding
+      │   ChromaDB   │                    │
+      └──────┬───────┘                    ▼
+             │                      Similarity Search
+             │                           │
+             └──────────────┬────────────┘
+                            ▼
+                       Top-K Context
+                            │
+                            ▼
+                     Grounded Prompt
+                            │
+                            ▼
+                           LLM
+                            │
+                            ▼
+                     Answer + Sources
 
-                 Question-answering flow
-User question --> Similarity search --> Top-k passages --> Grounded prompt
-                                                        |
-                                                        v
-                                            OpenAI-compatible chat model
-                                                        |
-                                                        v
-                                                 Answer with citations
-```
 
 The web UI is served by Gradio and mounted on a FastAPI application. FastAPI also exposes endpoints for inspecting and deleting persisted Chroma collections.
 
@@ -105,6 +144,43 @@ The web UI is served by Gradio and mounted on a FastAPI application. FastAPI als
 | Question is outside the documents | The prompt instructs the model to say it could not find the answer | Upload relevant source material or rephrase the question |
 | Weak retrieval | The answer may be incomplete or cite less relevant passages | Tune chunking, `top_k`, or use a stronger embedding model |
 | Collection deletion | The API deletion is permanent | Confirm the collection name before calling `DELETE` |
+
+## Key Engineering Learnings
+
+- Chunk size directly influences retrieval quality and context size.
+- Embedding quality has a significant impact on semantic retrieval accuracy.
+- Metadata should be preserved throughout the ingestion and retrieval pipeline.
+- Vector similarity alone may not be sufficient for production retrieval scenarios.
+- Grounding prompts can reduce unsupported answers but cannot guarantee hallucination-free responses.
+- RAG quality should be evaluated at both retrieval and generation levels.
+- Production RAG requires additional concerns such as evaluation, observability, security, latency, and cost management.
+
+## Roadmap
+
+### Retrieval
+- [x] Document ingestion
+- [x] Embeddings
+- [x] Semantic search
+- [x] Chunking strategies
+- [x] Vector storage
+- [x] Metadata-aware retrieval
+- [ ] Hybrid search
+- [ ] Reranking
+- [ ] Query transformation
+- [ ] Multi-query retrieval
+
+### Evaluation
+- [ ] Retrieval evaluation
+- [ ] Answer relevance
+- [ ] Faithfulness / groundedness
+- [ ] Evaluation dataset
+
+### Production Engineering
+- [ ] RAG observability
+- [ ] Retrieval metrics
+- [ ] Cost tracking
+- [ ] Prompt-injection protection
+- [ ] Docker deployment
 
 ## Setup
 
