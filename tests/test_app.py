@@ -59,16 +59,12 @@ class VectorCollectionApiTests(unittest.TestCase):
                     response = test_client.get("/api/collections")
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(
-            response.json(),
-            [
-                {
-                    "name": "test_collection",
-                    "metadata": {"source": "unit-test"},
-                    "count": 1,
-                }
-            ],
-        )
+        payload = response.json()
+        self.assertEqual(len(payload), 1)
+        self.assertEqual(payload[0]["collName"], "test_collection")
+        self.assertEqual(payload[0]["collMetadata"], {"source": "unit-test"})
+        self.assertEqual(payload[0]["chunksCount"], 1)
+        self.assertEqual(payload[0]["fileNames"], [])
 
     def test_lists_no_collections_as_empty_list(self):
         with tempfile.TemporaryDirectory() as temporary_directory:

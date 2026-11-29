@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import logging
-from uuid import uuid4
 
 import fastapi
 import gradio as gr
@@ -9,14 +8,9 @@ import uvicorn
 from dotenv import load_dotenv
 
 from src.api.routes import create_api_router
-from src.chunking.chunker import split_documents
-from src.embeddings.embedder import create_embeddings
-from src.ingestion.loader import load_documents
-from src.llm.llm_client import create_chat_model
-from src.prompts.prompt_templates import create_rag_prompt
-from src.retrieval.retriever import retrieve_context
+from src.application.ingestion_service import IngestionService
+from src.application.rag_service import RAGService
 from src.utils.helpers import load_config, project_path
-from src.vectordb.vector_store import create_vector_store, remove_vector_store
 
 load_dotenv(project_path(".env"))
 CONFIG = load_config()
@@ -27,53 +21,27 @@ logging.basicConfig(
 )
 
 
-def _collection_name() -> str:
-    prefix = str(CONFIG["vector_store"].get("collection_prefix", "rag"))
-    safe_prefix = "".join(char if char.isalnum() or char in "-_" else "_" for char in prefix)
-    return f"{safe_prefix}_{uuid4().hex}"
-
-
 def _database_path() -> str:
     return str(project_path(CONFIG["vector_store"]["persist_directory"]))
 
 
+def _ingestion_service() -> IngestionService:
+    return IngestionService(CONFIG, _database_path())
+
+
+def _rag_service() -> RAGService:
+    return RAGService(CONFIG, _database_path())
+
+
 def index_documents(files: list[str] | None, previous_collection: str | None) -> tuple[str, str]:
-    if not files:
-        raise gr.Error("Choose one or more PDF, TXT, Markdown, or CSV files first.")
-
-    print(f"previous_collection: {previous_collection}")
-
-    documents = load_documents(files)
-    chunks = split_documents(
-        documents,
-        chunk_size=int(CONFIG["chunking"]["chunk_size"]),
-        chunk_overlap=int(CONFIG["chunking"]["chunk_overlap"]),
-        strategy=CONFIG["chunking"].get("strategy", "recursive"),
-    )
-    if not chunks:
-        raise gr.Error("No readable text was found in the selected files.")
-
-    embeddings = create_embeddings(CONFIG["embeddings"]["model_name"])
-    collection_name = _collection_name()
-    print(f"collection_name: {collection_name}")
-    create_vector_store(
-        chunks,
-        embeddings,
-        collection_name=collection_name,
-        persist_directory=_database_path(),
-    )
-
-    if previous_collection:
-        remove_vector_store(
-            embeddings,
-            collection_name=previous_collection,
-            persist_directory=_database_path(),
-        )
-
-    logging.info("Indexed %s files into %s passages.", len(files), len(chunks))
+    try:
+        result = _ingestion_service().index_documents(files, previous_collection)
+    except ValueError as error:
+        raise gr.Error(str(error)) from error
     return (
-        f"Indexed {len(files)} file(s) into {len(chunks)} searchable passages. You can ask a question now.",
-        collection_name,
+        f"Indexed {result.file_count} file(s) into {result.chunk_count} searchable passages. "
+        "You can ask a question now.",
+        result.collection_name,
     )
 
 
@@ -83,31 +51,15 @@ def answer_question(
     collection_name: str | None,
 ) -> tuple[list[dict[str, str]], str]:
     conversation = list(history or [])
-    question = (question or "").strip()
-    if not question:
+    if not (question or "").strip():
         return conversation, ""
-
     conversation.append({"role": "user", "content": question})
-    if not collection_name:
-        conversation.append({"role": "assistant", "content": "Upload documents before asking a question."})
+    try:
+        result = _rag_service().answer_question(question, collection_name)
+    except ValueError as error:
+        conversation.append({"role": "assistant", "content": str(error)})
         return conversation, ""
-
-    embeddings = create_embeddings(CONFIG["embeddings"]["model_name"])
-    store = create_vector_store(
-        [],
-        embeddings,
-        collection_name=collection_name,
-        persist_directory=_database_path(),
-    )
-    context, _ = retrieve_context(
-        store,
-        question,
-        top_k=int(CONFIG["retrieval"]["top_k"]),
-    )
-    model = create_chat_model(CONFIG["llm"])
-    response = (create_rag_prompt() | model).invoke({"context": context, "question": question})
-    logging.info("Answered a question using collection %s.", collection_name)
-    conversation.append({"role": "assistant", "content": str(response.content)})
+    conversation.append({"role": "assistant", "content": result.answer})
     return conversation, ""
 
 
