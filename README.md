@@ -1,71 +1,184 @@
 # Document RAG Assistant
 
-A local document question-answering app. Upload PDF, TXT, Markdown, or CSV files
-in the Gradio interface, then ask questions grounded in their contents.
+A local-first Retrieval-Augmented Generation (RAG) application for asking grounded questions over your own documents. Upload PDF, TXT, Markdown, or CSV files through a Gradio interface; the application indexes them locally and uses an OpenAI-compatible chat model to answer from the retrieved passages.
+
+> This project is designed as a compact, readable reference implementation of a document-question-answering pipeline—not as a production-hosted service.
+
+## Problem Statement
+
+General-purpose language models do not inherently know the contents of private, recent, or domain-specific documents. Sending an entire document collection in every prompt is slow, costly, and quickly exceeds context limits.
+
+This project addresses that gap with RAG: it converts uploaded documents into searchable chunks, retrieves the passages most relevant to a question, and supplies only that evidence to the language model. The result is a focused answer that is constrained to the uploaded material and includes source labels where possible.
+
+## Architecture
+
+```text
+                 Indexing flow
+Files (.pdf/.txt/.md/.csv)
+            |
+            v
+      Document loaders
+            |
+            v
+  Configurable text chunking
+            |
+            v
+ Local Hugging Face embeddings
+            |
+            v
+ Chroma persistent vector store
+
+                 Question-answering flow
+User question --> Similarity search --> Top-k passages --> Grounded prompt
+                                                        |
+                                                        v
+                                            OpenAI-compatible chat model
+                                                        |
+                                                        v
+                                                 Answer with citations
+```
+
+The web UI is served by Gradio and mounted on a FastAPI application. FastAPI also exposes endpoints for inspecting and deleting persisted Chroma collections.
+
+## Key Concepts
+
+- **RAG:** Retrieves relevant external knowledge before generation, instead of expecting the model to memorize the uploaded documents.
+- **Chunking:** Breaks source documents into smaller, overlapping passages that are more precise retrieval units than entire files.
+- **Embeddings:** Maps passages and questions into vectors, so semantic similarity can be searched efficiently.
+- **Vector store:** Persists vectors, text, and metadata in Chroma for local similarity search.
+- **Grounding:** The system prompt requires the model to rely only on retrieved context and to say when the answer cannot be found.
+- **Metadata-aware citations:** Source filename, PDF page, and CSV row metadata are added to retrieved context for traceable responses.
+
+## Implementation
+
+1. **Upload and load:** The interface accepts PDF, TXT, Markdown, and CSV files. PDFs retain page-level documents; CSV rows become individual documents; text-based files retain their filename as source metadata.
+2. **Split:** Documents are chunked with a configurable size and overlap. The supported strategies are recursive, fixed-character, and Markdown-aware.
+3. **Embed and persist:** `sentence-transformers/all-MiniLM-L6-v2` generates embeddings locally. Chunks and metadata are stored in a per-session Chroma collection under `.data/chroma/`.
+4. **Retrieve:** A question is embedded and used in Chroma similarity search to select the configured top-k passages.
+5. **Generate:** The question and labeled passages are passed to an OpenAI-compatible chat model with an instruction to answer solely from the supplied evidence.
+6. **Manage collections:** `GET /api/collections` lists persisted collections; `DELETE /api/collections/{collection_name}` permanently deletes one.
+
+## Technology Stack
+
+| Area | Technology |
+| --- | --- |
+| User interface | Gradio |
+| API and server | FastAPI + Uvicorn |
+| RAG orchestration | LangChain |
+| Embeddings | Hugging Face Sentence Transformers (`all-MiniLM-L6-v2`) |
+| Vector database | ChromaDB |
+| LLM integration | `langchain-openai` / OpenAI-compatible APIs |
+| Document parsing | PyPDF and Python standard-library readers |
+| Configuration | YAML and environment variables |
+| Testing | `unittest`, FastAPI `TestClient` |
+
+## Design Decisions
+
+| Decision | Rationale |
+| --- | --- |
+| Local embeddings | Keeps document text on the machine during indexing and avoids an embedding API dependency. |
+| Persistent Chroma storage | Lets indexed collections survive an application restart and makes them inspectable through the API. |
+| Per-session collections | Isolates successive uploads and permits a previous collection to be cleaned up when new files are indexed. |
+| Metadata carried through the pipeline | Enables source labels such as filename, page, and CSV row in retrieval context. |
+| Config-driven retrieval and chunking | Makes quality, latency, and storage trade-offs easy to tune without code changes. |
+| OpenAI-compatible LLM client | Supports OpenAI by default and providers exposing a compatible endpoint through environment overrides. |
+| Deterministic default temperature | Uses `0.0` to favor stable, evidence-focused answers. |
+
+## Trade-offs
+
+| Choice | Benefit | Trade-off |
+| --- | --- | --- |
+| Small local embedding model | Fast and inexpensive on typical developer hardware | May retrieve less accurately than larger embedding models for specialized corpora |
+| Similarity-only retrieval | Simple, transparent, and low-latency | No keyword/hybrid search, reranking, or query rewriting |
+| Fixed top-k retrieval | Predictable prompt size | A single value may under-retrieve or include noise for different questions |
+| Local persistent storage | Simple setup and data control | Not designed for distributed, multi-user production workloads |
+| Prompt-based grounding | Reduces unsupported answers | Does not guarantee that a model will never hallucinate; retrieved sources should be reviewed for critical use |
+
+## Failure Scenarios
+
+| Scenario | Current behavior | Recommended next step |
+| --- | --- | --- |
+| No files or no readable text | The UI reports an indexing error | Upload a supported file with extractable text |
+| Unsupported extension | The loader raises a clear validation error | Use PDF, TXT, Markdown, or CSV |
+| Scanned/image-only PDF | Text extraction may yield no useful passages | Run OCR before upload |
+| Missing LLM API key | The chat client raises a configuration error | Set `OPENAI_API_KEY` or `LLM_API_KEY` in `.env` |
+| Question is outside the documents | The prompt instructs the model to say it could not find the answer | Upload relevant source material or rephrase the question |
+| Weak retrieval | The answer may be incomplete or cite less relevant passages | Tune chunking, `top_k`, or use a stronger embedding model |
+| Collection deletion | The API deletion is permanent | Confirm the collection name before calling `DELETE` |
 
 ## Setup
 
-1. Use Python 3.10 or newer.
-2. Install dependencies:
+**Prerequisite:** Python 3.10 or later.
+
+1. Install the dependencies:
 
    ```powershell
    python -m pip install -r requirements.txt
    ```
 
-3. Copy `.env.example` to `.env` and set `OPENAI_API_KEY` (or configure an
-   OpenAI-compatible provider with `LLM_API_KEY`, `LLM_MODEL`, and
-   `LLM_BASE_URL`).
-4. Start the app from this directory:
+2. Copy `.env.example` to `.env`, then set your provider credentials:
+
+   ```powershell
+   Copy-Item .env.example .env
+   ```
+
+   Set `OPENAI_API_KEY` for the default configuration. For an OpenAI-compatible provider, set `LLM_API_KEY`, `LLM_MODEL`, and `LLM_BASE_URL` instead.
+
+3. Start the application:
 
    ```powershell
    python main.py
    ```
 
-The embedding model `sentence-transformers/all-MiniLM-L6-v2` runs locally and
-is downloaded on its first use. Chroma stores indexes in `.data/chroma/`.
-Open the app at `http://127.0.0.1:7860`. The collection listing API is available
-at `http://127.0.0.1:7860/api/collections`, and interactive API documentation
-is at `http://127.0.0.1:7860/docs`.
-
-The collection API returns a JSON array containing each collection's `name`,
-Chroma `metadata`, and stored vector `count`. To permanently delete a
-collection, send `DELETE /api/collections/{collection_name}`; the response
-confirms the deleted collection, and a missing collection returns `404`.
-
-## Project layout
-
-```text
-README.md
-requirements.txt
-.env.example
-.gitignore
-config.yaml
-src/
-  ingestion/       Load PDF, TXT, Markdown, and CSV files
-  chunking/        Split documents into overlapping passages
-  embeddings/      Create local text embeddings
-  vectordb/        Store document vectors in Chroma
-  retrieval/       Retrieve relevant passages
-  prompts/         Grounded question-answering prompt
-  llm/             OpenAI-compatible chat model
-  api/             FastAPI routes, including Chroma collection inspection
-  utils/           Configuration and shared helpers
-tests/
-logs/
-main.py            Gradio application entry point
-```
+Open `http://127.0.0.1:7860` in your browser. The embedding model is downloaded on first use. Interactive API documentation is available at `http://127.0.0.1:7860/docs`.
 
 ## Configuration
 
-Edit `config.yaml` to change the embedding model, chunking strategy, chunk size,
-retrieval count, chat model, or local database path. Chunking supports
-`recursive` (default; preserves the existing boundary-aware behavior),
-`character` (fixed-size character windows), and `markdown` (split at Markdown
-headings before applying recursive chunk-size limits). The default chat model
-is `gpt-4o-mini`.
-For an OpenAI-compatible service, set `LLM_MODEL`, `LLM_BASE_URL`, and
-`LLM_API_KEY` in `.env`.
+`config.yaml` controls chunking, embedding, retrieval, vector-store, LLM, and server settings. The default configuration uses recursive chunking with an 800-character chunk size, 120-character overlap, four retrieved passages, and `gpt-4o-mini` at temperature `0.0`.
 
-Each upload creates a separate collection for that browser session. Uploaded
-documents are indexed locally and are not sent to the chat provider; retrieved
-passages are included in the model request to answer questions.
+Available chunking strategies:
+
+- `recursive` — boundary-aware splitting; the default.
+- `character` — fixed-size character windows.
+- `markdown` — splits at Markdown headings before enforcing chunk-size limits.
+
+## Project Layout
+
+```text
+.
+├── main.py                 # Gradio app, FastAPI server, indexing and QA flow
+├── config.yaml             # Runtime configuration
+├── requirements.txt
+├── .env.example            # Credential and provider configuration template
+├── src/
+│   ├── api/                # Collection inspection and deletion endpoints
+│   ├── ingestion/          # PDF, text, Markdown, and CSV loading
+│   ├── chunking/           # Chunking strategies
+│   ├── embeddings/         # Local embedding-model factory
+│   ├── vectordb/           # Chroma persistence and collection helpers
+│   ├── retrieval/          # Similarity search and source formatting
+│   ├── prompts/            # Grounded RAG prompt
+│   ├── llm/                # OpenAI-compatible chat client
+│   └── utils/              # Configuration and path helpers
+├── tests/                  # Unit and API tests
+├── logs/                   # Runtime logs
+└── .data/chroma/           # Local Chroma persistence (created at runtime)
+```
+
+## API
+
+| Method | Endpoint | Description |
+| --- | --- | --- |
+| `GET` | `/api/collections` | Lists persisted Chroma collections and their details. |
+| `DELETE` | `/api/collections/{collection_name}` | Permanently deletes one collection; returns `404` when it does not exist. |
+
+## Limitations and Scope
+
+- The application is intended for local, single-user use and has no authentication or multi-tenant isolation.
+- It supports text-extractable PDFs; it does not perform OCR.
+- Retrieval quality depends on source text, chunking configuration, and the selected embedding model.
+- Generated answers are assistance, not a substitute for reviewing original documents—especially for legal, medical, financial, or other high-stakes use.
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
