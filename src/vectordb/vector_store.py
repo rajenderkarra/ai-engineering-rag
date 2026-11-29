@@ -29,7 +29,7 @@ def list_vector_collections(persist_directory: str) -> list[dict[str, Any]]:
             collections.append(
                 {
                     "collName": collection.name,
-                    "collId": collection.id,
+                    "collId": str(collection.id),
                     "collMetadata": collection.metadata,
                     "chunksCount": collection.count(),
                     "fileNames": sorted(unique_files) if collection.count() > 0 else [],

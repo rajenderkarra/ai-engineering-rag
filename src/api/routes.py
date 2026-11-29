@@ -1,19 +1,18 @@
-from typing import Any
-
 from chromadb.errors import NotFoundError
 from fastapi import APIRouter, HTTPException
 
+from src.api.schemas import CollectionResponse, DeleteCollectionResponse
 from src.vectordb.vector_store import delete_vector_collection, list_vector_collections
 
 
 def create_api_router(persist_directory: str) -> APIRouter:
     router = APIRouter(prefix="/api")
 
-    @router.get("/collections")
-    def get_collections() -> list[dict[str, Any]]:
+    @router.get("/collections", response_model=list[CollectionResponse])
+    def get_collections() -> list[dict]:
         return list_vector_collections(persist_directory)
 
-    @router.delete("/collections/{collection_name}")
+    @router.delete("/collections/{collection_name}", response_model=DeleteCollectionResponse)
     def delete_collection(collection_name: str) -> dict[str, str]:
         try:
             delete_vector_collection(collection_name, persist_directory)

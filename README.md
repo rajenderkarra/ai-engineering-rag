@@ -222,12 +222,14 @@ Available chunking strategies:
 
 ```text
 .
-├── main.py                 # Gradio app, FastAPI server, indexing and QA flow
+├── main.py                 # Application composition, Gradio app, and FastAPI server
 ├── config.yaml             # Runtime configuration
 ├── requirements.txt
 ├── .env.example            # Credential and provider configuration template
 ├── src/
-│   ├── api/                # Collection inspection and deletion endpoints
+│   ├── api/                # HTTP routes and Pydantic API schemas
+│   ├── application/        # Ingestion and RAG use-case orchestration
+│   ├── domain/             # Framework-independent application result models
 │   ├── ingestion/          # PDF, text, Markdown, and CSV loading
 │   ├── chunking/           # Chunking strategies
 │   ├── embeddings/         # Local embedding-model factory
@@ -240,6 +242,11 @@ Available chunking strategies:
 ├── logs/                   # Runtime logs
 └── .data/chroma/           # Local Chroma persistence (created at runtime)
 ```
+
+- `api` is the HTTP interface and its request/response DTOs.
+- `application` contains the indexing and question-answering use cases.
+- `domain` contains simple result models shared across application boundaries.
+- The existing technical modules implement loading, chunking, embeddings, vector storage, retrieval, prompts, and LLM access.
 
 ## API
 
